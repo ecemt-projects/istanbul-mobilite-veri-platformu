@@ -9,16 +9,54 @@
 --   gecen_hafta                   aynı köprüde, 7 gün önce, aynı saatteki ort_arac
 --   fark                          ort_arac - gecen_hafta, bir ondalıkla
 -- 7 gün önceki satırı olmayan satırlar tabloya girmez.
-
+CREATE OR REPLACE TABLE lake.gold.kopru_haftalik
+USING iceberg
+AS
+SELECT
+    b.kopru,
+    b.tarih,
+    b.saat,
+    b.ort_arac,
+    g.ort_arac AS gecen_hafta,
+    round(b.ort_arac - g.ort_arac, 1) AS fark
+FROM lake.gold.kopru_saatlik b
+JOIN lake.gold.kopru_saatlik g
+    ON b.kopru = g.kopru
+    AND b.saat = g.saat
+    AND g.tarih = date_sub(b.tarih, 7);
 
 -- Adım 2. Bakım ekibinin sorusu: gece 03.00'te trafiği haftadan haftaya en çok oynayan köprü
 -- Her köprü için saat 3 satırlarında fark'ın mutlak değerinin ortalaması (abs), büyükten küçüğe.
-
+SELECT
+    kopru,
+    round(avg(abs(fark)), 1) AS ort_oynama
+FROM lake.gold.kopru_haftalik
+WHERE saat = 3
+GROUP BY kopru
+ORDER BY ort_oynama DESC;
 
 -- Performans notu. Her sorunun altındaki Cevap satırını doldurun; satırlar -- ile başlar.
 -- 1. Spark Adım 1'deki join için hangi stratejiyi seçti? Planın hangi satırında gördünüz, neden bu stratejiyi seçti?
 -- Cevap:
+-- Cevap: Spark BroadcastHashJoin yöntemini seçmiştir.
+-- Kaynak tablo 40083 satırdan ve 206.3 KB boyutunda
+-- tek bir veri dosyasından oluşmaktadır.
+-- Tablo küçük olduğu için Spark sağ taraftaki tabloyu
+-- BuildRight ile seçerek işlem düğümlerine dağıtır.
+-- Böylece büyük bir shuffle ve sıralama işlemine
+-- gerek kalmadan JOIN gerçekleştirilebilir.
 -- 2. lake.gold.kopru_haftalik kaç dosyadan oluşuyor? Bu tabloya partition ekler miydiniz? Neden?
 -- Cevap:
+-- Cevap: Haftalık tablo 1 dosyadan oluşmaktadır.
+-- Ortalama dosya boyutu 259.8 KB'dir.
+-- Bu tabloya partition eklemezdim. Tablo küçük
+-- olduğu için partition kullanmak gereksiz sayıda
+-- küçük dosya oluşmasına ve dosya okuma
+-- maliyetinin artmasına neden olabilir.
 -- 3. Adım 2'nin sonucuna göre bakım ekibi geçen haftanın gece trafiğine hangi köprüde en az güvenebilir?
 -- Cevap:
+-- Cevap: Yavuz Sultan Selim Köprüsü.
+-- Gece 03.00'te haftalık mutlak trafik farkının
+-- ortalaması 13.1 ile en yüksek bu köprüdedir.
+-- Bu nedenle bakım ekibi geçen haftanın gece
+-- trafiğine en az bu köprüde güvenebilir.
